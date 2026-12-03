@@ -1,0 +1,7 @@
+/kor
+/kor-sanitize
+/.unit
+/.unit-sanitize
+/bench-results.json
+/__pycache__/
+/tests/__pycache__/

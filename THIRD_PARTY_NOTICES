@@ -1,0 +1,18 @@
+Fastfetch ASCII logos and palette/alias metadata
+  https://github.com/fastfetch-cli/fastfetch
+  Commit: 825866dbb810379722f173772447ac9914af2e9e
+  Source: src/logo/ascii/**/*.txt and src/logo/ascii/*.inc
+  License: MIT (third_party/fastfetch/LICENSE)
+  Original credits and source metadata retained in third_party/fastfetch/logos.json.
+  Transformation: text escaped into C strings; $1..$9 colors interpreted by
+  kor; palette constants converted to ANSI codes; alias lists normalized.
+  No upstream detection code is used. Runtime does not depend on Fastfetch.
+
+PCI ID Repository
+  https://pci-ids.ucw.cz/
+  Snapshot: 2026.10.31 (Fedora /usr/share/hwdata/pci.ids)
+  License: BSD-3-Clause option (third_party/pci/LICENSE)
+  Transformation: vendor/device records become sorted integer keys and string
+  offsets. Subsystem records are omitted. Original pci.ids is retained.
+
+Both license texts are embedded in the binary: kor --credits.
