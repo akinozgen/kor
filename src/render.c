@@ -30,6 +30,7 @@ static size_t build_rows(const System *s, const Options *o, Row rows[64]) {
     add_row(rows, &n, "", value, 1, 0);
     add_row(rows, &n, "", "SYSTEM", 2, 0);
     add_row(rows, &n, "OS", *s->os ? s->os : "Linux", 0, 0);
+    add_row(rows, &n, "Host", s->host_model, 0, 0);
     snprintf(value, sizeof(value), "%s %s %s", s->kernel, o->ascii ? "/" : "·", s->arch);
     add_row(rows, &n, "Kernel", value, 0, 0);
     snprintf(value, sizeof(value), "%s%s%s", s->desktop, *s->desktop && *s->session ? " / " : "", s->session);
@@ -37,11 +38,32 @@ static size_t build_rows(const System *s, const Options *o, Row rows[64]) {
     snprintf(value, sizeof(value), "%llud %02lluh %02llum", (unsigned long long)(s->uptime / 86400),
              (unsigned long long)(s->uptime / 3600 % 24), (unsigned long long)(s->uptime / 60 % 60));
     add_row(rows, &n, "Uptime", value, 0, 0);
+    value[0] = 0;
+    size_t pos = 0;
+    for (unsigned i = 0; i < s->package_managers; ++i) {
+        int written = snprintf(value + pos, sizeof(value) - pos, "%s%llu (%s)", i ? ", " : "",
+            (unsigned long long)s->packages[i].count, s->packages[i].manager);
+        if (written < 0 || (size_t)written >= sizeof(value) - pos) break;
+        pos += (size_t)written;
+    }
+    add_row(rows, &n, "Packages", *value ? value : "unavailable", 0, 0);
+    snprintf(value, sizeof(value), "%s%s%s", s->shell, *s->shell_version ? " " : "", s->shell_version);
+    add_row(rows, &n, "Shell", value, 0, 0);
+    snprintf(value, sizeof(value), "%s%s%s", s->terminal, *s->terminal_version ? " " : "", s->terminal_version);
+    add_row(rows, &n, "Terminal", value, 0, 0);
     add_row(rows, &n, "", "HARDWARE", 2, 0);
     add_row(rows, &n, "CPU", s->cpu, 0, 0);
-    if (s->cores) snprintf(value, sizeof(value), "%u cores / %u threads", s->cores, s->threads);
-    else snprintf(value, sizeof(value), "%u threads", s->threads);
-    if (s->threads) add_row(rows, &n, "", value, 3, 0);
+    char topology[96];
+    if (s->cores) snprintf(topology, sizeof(topology), "%u cores / %u threads", s->cores, s->threads);
+    else snprintf(topology, sizeof(topology), "%u threads", s->threads);
+    uint64_t hz = s->cpu_max_hz ? s->cpu_max_hz : s->cpu_observed_hz;
+    if (hz) {
+        char details[256];
+        uint64_t centi = hz / 10000000 + (hz % 10000000 >= 5000000);
+        snprintf(details, sizeof(details), "%s%s%llu.%02llu GHz %s", s->threads ? topology : "", s->threads ? " / " : "",
+                 (unsigned long long)(centi / 100), (unsigned long long)(centi % 100), s->cpu_max_hz ? "max" : "observed");
+        add_row(rows, &n, "", details, 3, 0);
+    } else if (s->threads) add_row(rows, &n, "", topology, 3, 0);
     if (!s->gpus) add_row(rows, &n, "GPU", "not detected", 0, 0);
     for (unsigned i = 0; i < s->gpus; ++i) add_row(rows, &n, "GPU", s->gpu[i], 0, 0);
     if (s->ram_ok) {
@@ -63,17 +85,9 @@ static size_t build_rows(const System *s, const Options *o, Row rows[64]) {
     } else add_row(rows, &n, "Disk", "unavailable", 0, 0);
     if (!o->compact) {
         add_row(rows, &n, "", "APPEARANCE", 2, 0);
-        if (*s->appearance) add_row(rows, &n, "Theme", s->appearance, 0, 0);
-        if (*s->colors) {
-            snprintf(value, sizeof(value), "%s%s", s->colors, s->custom_colors ? " (local)" : "");
-            add_row(rows, &n, "Colors", value, 0, 0);
-        }
-        if (*s->style) add_row(rows, &n, "Style", s->style, 0, 0);
-        if (*s->gtk) add_row(rows, &n, "GTK", s->gtk, 0, 0);
+        const char *theme = *s->appearance ? s->appearance : *s->colors ? s->colors : *s->gtk ? s->gtk : s->style;
+        add_row(rows, &n, "Theme", theme, 0, 0);
         if (*s->icons) add_row(rows, &n, "Icons", s->icons, 0, 0);
-        if (*s->gtk_icons && strcmp(s->gtk_icons, s->icons)) add_row(rows, &n, "GTK icon", s->gtk_icons, 0, 0);
-        if (*s->cursor) add_row(rows, &n, "Cursor", s->cursor, 0, 0);
-        if (!*s->appearance && !*s->colors && !*s->style && !*s->gtk) add_row(rows, &n, "Theme", "unavailable", 0, 0);
     }
     return n;
 }
@@ -219,9 +233,20 @@ void render_json(const System *s) {
     property(&b, "os", s->os); append(&b, ","); property(&b, "id", s->id); append(&b, ",");
     property(&b, "kernel", s->kernel); append(&b, ","); property(&b, "arch", s->arch); append(&b, ",");
     property(&b, "host", s->host); append(&b, ","); property(&b, "user", s->user); append(&b, ",");
+    property(&b, "host_model", s->host_model); append(&b, ",\"shell\":{");
+    property(&b, "name", s->shell); append(&b, ","); property(&b, "version", s->shell_version);
+    append(&b, "},\"terminal\":{"); property(&b, "name", s->terminal); append(&b, ",");
+    property(&b, "version", s->terminal_version); append(&b, "},\"packages\":{");
+    for (unsigned i = 0; i < s->package_managers; ++i) {
+        if (i) append(&b, ",");
+        json_string(&b, s->packages[i].manager); append(&b, ":%llu", (unsigned long long)s->packages[i].count);
+    }
+    append(&b, "},");
     property(&b, "desktop", s->desktop); append(&b, ","); property(&b, "session", s->session);
     append(&b, ",\"uptime_seconds\":%llu,\"cpu\":{", (unsigned long long)s->uptime);
-    property(&b, "model", s->cpu); append(&b, ",\"cores\":%u,\"threads\":%u},\"gpus\":[", s->cores, s->threads);
+    property(&b, "model", s->cpu); append(&b, ",\"cores\":%u,\"threads\":%u,", s->cores, s->threads);
+    append(&b, "\"max_frequency_hz\":%llu,\"observed_frequency_hz\":%llu},\"gpus\":[",
+        (unsigned long long)s->cpu_max_hz, (unsigned long long)s->cpu_observed_hz);
     for (unsigned i = 0; i < s->gpus; ++i) { if (i) append(&b, ","); json_string(&b, s->gpu[i]); }
     append(&b, "],\"memory\":");
     if (s->ram_ok) append(&b, "{\"used_bytes\":%llu,\"total_bytes\":%llu}",

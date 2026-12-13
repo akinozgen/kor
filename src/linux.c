@@ -1,9 +1,11 @@
 #include "kor.h"
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
 #include <time.h>
@@ -54,6 +56,7 @@ void parse_cpu(System *s, const char *text) {
     unsigned socket = 0, core = 0;
     bool have_socket = false, have_core = false, record = false, complete = true;
     s->threads = s->cores = 0;
+    s->cpu_observed_hz = 0;
     for (const char *p = text;;) {
         const char *end = strchr(p, '\n');
         if (!end) end = p + strlen(p);
@@ -83,6 +86,14 @@ void parse_cpu(System *s, const char *text) {
                         socket = (unsigned)v; have_socket = true;
                     } else if (!strcmp(line, "core id") && number(value, &v) && v <= UINT32_MAX) {
                         core = (unsigned)v; have_core = true;
+                    } else if (!strcmp(line, "cpu MHz")) {
+                        errno = 0;
+                        char *tail;
+                        double mhz = strtod(value, &tail);
+                        if (!errno && tail != value && !*tail && mhz > 0 && mhz < 1000000) {
+                            uint64_t hz = (uint64_t)(mhz * 1000000 + 0.5);
+                            if (hz > s->cpu_observed_hz) s->cpu_observed_hz = hz;
+                        }
                     } else if (!*s->cpu && (!strcmp(line, "model name") || !strcmp(line, "Hardware") ||
                                            !strcmp(line, "Processor"))) clean(s->cpu, sizeof(s->cpu), value);
                 }
@@ -104,6 +115,56 @@ void parse_cpu(System *s, const char *text) {
         p = end + 1;
     }
     if (complete) s->cores = (unsigned)unique;
+}
+
+void collect_cpu_frequency_at(System *s, const char *root) {
+    char base[4096];
+    s->cpu_max_hz = 0;
+    if (snprintf(base, sizeof(base), "%s/sys/devices/system/cpu/cpufreq", root) >= (int)sizeof(base)) return;
+    DIR *dir = opendir(base);
+    if (!dir) return;
+    struct dirent *e;
+    while ((e = readdir(dir))) {
+        if (strncmp(e->d_name, "policy", 6) || !e->d_name[6] ||
+            strspn(e->d_name + 6, "0123456789") != strlen(e->d_name + 6)) continue;
+        char path[4096], text[128]; uint64_t khz;
+        if (snprintf(path, sizeof(path), "%s/%s/cpuinfo_max_freq", base, e->d_name) >= (int)sizeof(path)) continue;
+        if (read_file(path, text, sizeof(text)) && number(text, &khz) && khz > 0 && khz <= UINT64_MAX / 1000 &&
+            khz * 1000 > s->cpu_max_hz) s->cpu_max_hz = khz * 1000;
+    }
+    closedir(dir);
+}
+
+static bool host_value(const char *root, const char *file, char *out, size_t cap) {
+    char path[4096], text[TEXT];
+    if (snprintf(path, sizeof(path), "%s%s", root, file) >= (int)sizeof(path) || !read_file(path, text, sizeof(text))) return false;
+    clean(out, cap, text);
+    const char *empty[] = {"System Product Name", "System Version", "To Be Filled By O.E.M.",
+                          "Default string", "Not Specified", "Not Applicable", "Unknown", "None", "OEM"};
+    for (size_t i = 0; i < COUNT(empty); ++i) if (!strcasecmp(out, empty[i])) out[0] = 0;
+    return *out != 0;
+}
+
+void collect_host_at(System *s, const char *root) {
+    char vendor[TEXT] = "", model[TEXT] = "", text[TEXT * 2 + 2];
+    (void)host_value(root, "/sys/class/dmi/id/sys_vendor", vendor, sizeof(vendor));
+    if (!host_value(root, "/sys/class/dmi/id/product_name", model, sizeof(model))) {
+        vendor[0] = 0;
+        (void)host_value(root, "/sys/class/dmi/id/board_vendor", vendor, sizeof(vendor));
+        (void)host_value(root, "/sys/class/dmi/id/board_name", model, sizeof(model));
+    }
+    if (!strcasecmp(vendor, "ASUSTeK COMPUTER INC.")) copy(vendor, sizeof(vendor), "ASUS");
+    if (!*model) {
+        vendor[0] = 0;
+        if (!host_value(root, "/sys/firmware/devicetree/base/model", model, sizeof(model)))
+            (void)host_value(root, "/proc/device-tree/model", model, sizeof(model));
+    }
+    if (!*model) s->host_model[0] = 0;
+    else {
+        snprintf(text, sizeof(text), "%s%s%s", *vendor && !strcasestr(model, vendor) ? vendor : "",
+                 *vendor && !strcasestr(model, vendor) ? " " : "", model);
+        clean(s->host_model, sizeof(s->host_model), text);
+    }
 }
 
 static void os_info(System *s) {
@@ -222,6 +283,10 @@ void collect(System *s, const Options *o) {
     os_info(s);
     static char cpu[1048576];
     if (read_file("/proc/cpuinfo", cpu, sizeof(cpu))) parse_cpu(s, cpu);
+    collect_cpu_frequency_at(s, "");
+    collect_host_at(s, "");
+    collect_session(s);
+    collect_packages(s);
     char mem[16384];
     if (read_file("/proc/meminfo", mem, sizeof(mem))) parse_memory(s, mem);
     gpu_info(s);

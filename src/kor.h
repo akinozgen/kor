@@ -4,16 +4,23 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define KOR_VERSION "0.1.0"
+#define KOR_VERSION "0.2.0"
 #define TEXT 256
 #define MAX_GPU 16
+#define MAX_PACKAGES 8
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+typedef struct { char manager[24]; uint64_t count; } Package;
 
 typedef struct {
     char os[TEXT], id[TEXT], like[TEXT], kernel[TEXT], arch[TEXT];
     char host[TEXT], user[TEXT], desktop[TEXT], session[TEXT];
+    char host_model[TEXT], shell[TEXT], shell_version[64], terminal[TEXT], terminal_version[64];
+    Package packages[MAX_PACKAGES];
+    unsigned package_managers;
     char cpu[TEXT];
     unsigned cores, threads;
+    uint64_t cpu_max_hz, cpu_observed_hz;
     char gpu[MAX_GPU][TEXT];
     unsigned gpus;
     uint64_t ram_total, ram_used, disk_total, disk_used, disk_available, uptime;
@@ -58,6 +65,12 @@ void json_string(Buffer *b, const char *s);
 
 void collect(System *s, const Options *o);
 void collect_theme(System *s);
+void collect_packages(System *s);
+void collect_packages_at(System *s, const char *root, const char *data_home, const char *cache_home);
+void collect_session(System *s);
+void collect_session_at(System *s, const char *proc, long pid);
+void collect_host_at(System *s, const char *root);
+void collect_cpu_frequency_at(System *s, const char *root);
 void parse_memory(System *s, const char *text);
 void parse_cpu(System *s, const char *text);
 const char *pci_name(uint32_t key);

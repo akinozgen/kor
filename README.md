@@ -1,7 +1,7 @@
 # kor
 
-A fast fetch command for Linux, written in C. Shows your OS, CPU, GPU, RAM,
-disk usage and desktop theme alongside an ASCII logo.
+A fast fetch command for Linux, written in C. Shows your OS, hardware,
+packages, shell, terminal and desktop theme alongside an ASCII logo.
 
 ![kor](docs/preview.png)
 
@@ -42,6 +42,16 @@ Output is simplified when piped to another command or saved to a file.
 
 Tested on Fedora with KDE, Wayland and NVIDIA. KDE and GTK theme details come
 from your config files, so they may differ from what an individual app uses.
+
+Package counts support RPM, dpkg, pacman, apk and Flatpak. Counts are cached
+until the package database changes. RPM counting uses the system SQLite library.
+Flatpak counts apps and runtimes, excluding locale and debug extensions.
+
+Host shows the computer model, or the motherboard when the model is missing.
+The CPU line includes clock speed. `max` means the supported maximum;
+otherwise it uses the speed reported in `/proc/cpuinfo`. Shell and terminal
+versions are shown when available. Appearance shows just the theme and icons;
+JSON includes the rest.
 
 ## Development
 

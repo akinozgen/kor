@@ -20,6 +20,10 @@ int main(void) {
     assert(s.threads == 3 && s.cores == 2 && !strcmp(s.cpu, "Test CPU"));
     parse_cpu(&s, "processor: 0\nmodel name: ARM test\n\nprocessor: 1\n");
     assert(s.threads == 2 && s.cores == 0);
+    parse_cpu(&s, "processor: 0\ncpu MHz: 1234.567\n\nprocessor: 1\ncpu MHz: 2345.678\n");
+    assert(s.cpu_observed_hz == 2345678000);
+    parse_cpu(&s, "processor: 0\ncpu MHz: nan\n\nprocessor: 1\ncpu MHz: -123\n");
+    assert(s.cpu_observed_hz == 0);
     char value[256];
     assert(key_value("ID=x\nPRETTY_NAME=\"Test Linux\"\n", NULL, "PRETTY_NAME", value, sizeof(value)));
     assert(!strcmp(value, "Test Linux"));

@@ -2,6 +2,8 @@
 /kor-sanitize
 /.unit
 /.unit-sanitize
+/.probe
+/.probe-sanitize
 /bench-results.json
 /__pycache__/
 /tests/__pycache__/

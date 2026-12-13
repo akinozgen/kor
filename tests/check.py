@@ -29,6 +29,16 @@ def width(line):
 data = json.loads(run("--json"))
 assert data["kernel"] == os.uname().release
 assert data["cpu"]["threads"] > 0
+assert data["cpu"]["max_frequency_hz"] >= 0
+assert data["cpu"]["observed_frequency_hz"] >= 0
+assert isinstance(data["host_model"], str)
+assert isinstance(data["shell"]["name"], str) and isinstance(data["terminal"]["name"], str)
+assert all(isinstance(n, int) and n > 0 for n in data["packages"].values())
+screen = run("--color", "never", "--width", "110", "--logo", "none")
+assert all(re.search(r"^\s*" + label + r"\s+", screen, re.M) for label in ("Host", "Packages", "Shell", "Terminal"))
+appearance = screen.split("APPEARANCE", 1)[1]
+assert re.search(r"^\s*Theme\s+", appearance, re.M)
+assert not re.search(r"^\s*(Colors|Style|GTK|GTK icon|Cursor)\s+", appearance, re.M)
 assert 0 <= data["memory"]["used_bytes"] <= data["memory"]["total_bytes"]
 vfs = os.statvfs("/")
 assert data["disk"]["total_bytes"] == vfs.f_blocks * vfs.f_frsize
