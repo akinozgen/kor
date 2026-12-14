@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -118,6 +119,40 @@ static bool rpm_count(const char *path, uint64_t *count) {
     if (stmt) (void)finalize(stmt);
     if (db) (void)close_db(db);
     dlclose(lib);
+    return ok;
+}
+
+static uint32_t le32(const unsigned char *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static bool ndb_count(const char *path, uint64_t *count) {
+    unsigned char page[4096];
+    struct stat st;
+    FILE *f = fopen(path, "re");
+    if (!f) return false;
+    bool ok = false;
+    if (flock(fileno(f), LOCK_SH | LOCK_NB) || fstat(fileno(f), &st) ||
+        st.st_size < 4096 || st.st_size % 16 || fread(page, 1, sizeof(page), f) != sizeof(page) ||
+        memcmp(page, "RpmP", 4) || le32(page + 4) != 0) goto done;
+    uint32_t pages = le32(page + 12);
+    uint64_t blocks = (uint64_t)st.st_size / 16, n = 0;
+    if (!pages || pages > 65536 || (uint64_t)pages * 256 > blocks) goto done;
+    for (uint32_t i = 0; i < pages; ++i) {
+        if (i && fread(page, 1, sizeof(page), f) != sizeof(page)) goto done;
+        for (size_t pos = i ? 0 : 32; pos < sizeof(page); pos += 16) {
+            const unsigned char *slot = page + pos;
+            if (memcmp(slot, "Slot", 4)) goto done;
+            uint32_t start = le32(slot + 8), length = le32(slot + 12);
+            if (!start) continue;
+            if (!le32(slot + 4) || !length || start < pages * 256 || (uint64_t)start + length > blocks) goto done;
+            ++n;
+        }
+    }
+    *count = n;
+    ok = true;
+done:
+    fclose(f);
     return ok;
 }
 
@@ -239,34 +274,39 @@ static void add_package(System *s, const char *manager, uint64_t count) {
 
 void collect_packages_at(System *s, const char *root, const char *data_home, const char *cache_home) {
     s->package_managers = 0;
-    const struct { const char *manager, *file; unsigned kind; } sources[] = {
-        {"rpm", "/usr/lib/sysimage/rpm/rpmdb.sqlite", 0}, {"rpm", "/var/lib/rpm/rpmdb.sqlite", 0},
-        {"dpkg", "/var/lib/dpkg/status", 1}, {"pacman", "/var/lib/pacman/local", 2},
-        {"apk", "/lib/apk/db/installed", 3}
+    enum source_kind { RPM_SQLITE, RPM_NDB, DPKG, PACMAN, APK };
+    const struct { const char *manager, *file; enum source_kind kind; } sources[] = {
+        {"rpm", "/usr/lib/sysimage/rpm/rpmdb.sqlite", RPM_SQLITE}, {"rpm", "/var/lib/rpm/rpmdb.sqlite", RPM_SQLITE},
+        {"rpm", "/usr/lib/sysimage/rpm/Packages.db", RPM_NDB}, {"rpm", "/var/lib/rpm/Packages.db", RPM_NDB},
+        {"dpkg", "/var/lib/dpkg/status", DPKG}, {"pacman", "/var/lib/pacman/local", PACMAN},
+        {"apk", "/lib/apk/db/installed", APK}
     };
     bool have_rpm = false;
     for (size_t i = 0; i < COUNT(sources); ++i) {
-        if (!sources[i].kind && have_rpm) continue;
+        enum source_kind kind = sources[i].kind;
+        bool rpm = kind == RPM_SQLITE || kind == RPM_NDB;
+        if (rpm && have_rpm) continue;
         char path[4096], extra[4096] = "";
         if (snprintf(path, sizeof(path), "%s%s", root, sources[i].file) >= (int)sizeof(path)) continue;
-        if (!sources[i].kind) {
+        if (kind == RPM_SQLITE) {
             if (snprintf(extra, sizeof(extra), "%s-wal", path) >= (int)sizeof(extra)) continue;
-        } else if (sources[i].kind == 2) {
+        } else if (kind == PACMAN) {
             if (snprintf(extra, sizeof(extra), "%s/var/lib/pacman/db.lck", root) >= (int)sizeof(extra)) continue;
         }
-        uint64_t sig = signature(path, extra, sources[i].kind == 2), count = 0;
+        uint64_t sig = signature(path, extra, kind == PACMAN), count = 0;
         if (!sig) continue;
         bool ok = cache_read(cache_home, sources[i].manager, sig, &count);
         if (!ok) {
-            if (!sources[i].kind) ok = rpm_count(path, &count);
-            else if (sources[i].kind == 2) ok = pacman_count(path, &count);
-            else ok = text_count(path, sources[i].kind == 1, &count);
-            if (ok && signature(path, extra, sources[i].kind == 2) == sig)
+            if (kind == RPM_SQLITE) ok = rpm_count(path, &count);
+            else if (kind == RPM_NDB) ok = ndb_count(path, &count);
+            else if (kind == PACMAN) ok = pacman_count(path, &count);
+            else ok = text_count(path, kind == DPKG, &count);
+            if (ok && signature(path, extra, kind == PACMAN) == sig)
                 cache_write(cache_home, sources[i].manager, sig, count);
         }
         if (ok) {
             add_package(s, sources[i].manager, count);
-            if (!sources[i].kind) have_rpm = true;
+            if (rpm) have_rpm = true;
         }
     }
     uint64_t flatpak = 0;

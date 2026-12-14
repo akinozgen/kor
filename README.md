@@ -43,9 +43,10 @@ Output is simplified when piped to another command or saved to a file.
 Tested on Fedora with KDE, Wayland and NVIDIA. KDE and GTK theme details come
 from your config files, so they may differ from what an individual app uses.
 
-Package counts support RPM, dpkg, pacman, apk and Flatpak. Counts are cached
-until the package database changes. RPM counting uses the system SQLite library.
-Flatpak counts apps and runtimes, excluding locale and debug extensions.
+kor counts packages from RPM, dpkg, pacman, apk and Flatpak. It only recounts
+when the package database changes. On Fedora and Rocky Linux it uses the
+system SQLite library. On openSUSE it reads RPM's NDB index directly.
+Flatpak counts include apps and runtimes, except locale and debug extensions.
 
 Host shows the computer model, or the motherboard when the model is missing.
 The CPU line includes clock speed. `max` means the supported maximum;
@@ -60,6 +61,10 @@ make check
 make sanitize
 python3 scripts/bench.py
 ```
+
+Package counts were checked in Docker on Alpine, Arch, Debian, Fedora,
+openSUSE Tumbleweed, Rocky Linux and Ubuntu. Each count matched the package
+manager before installing `tree`, with it installed and after removing it.
 
 ## License
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 
+import fcntl
 import json
 import os
 import pathlib
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -78,6 +80,32 @@ with tempfile.TemporaryDirectory(prefix='kor-stats-') as tmp:
     assert packages()['rpm'] == 3
     db.close()
     assert packages()['rpm'] == 3
+
+    ndb = rpm.with_name('Packages.db')
+    slots = bytearray(b'Slot' + bytes(12)) * 512 + bytes(64)
+    struct.pack_into('<4s4I', slots, 0, b'RpmP', 0, 1, 2, 5)
+    struct.pack_into('<4s3I', slots, 32, b'Slot', 1, 512, 2)
+    struct.pack_into('<4s3I', slots, 4096, b'Slot', 4, 514, 2)
+    ndb.write_bytes(slots)
+    assert packages()['rpm'] == 3
+    rpm.unlink()
+    assert packages()['rpm'] == 2
+    slots[32:48] = b'Slot' + bytes(12)
+    ndb.write_bytes(slots)
+    with ndb.open('rb') as locked:
+        fcntl.flock(locked, fcntl.LOCK_EX)
+        assert 'rpm' not in packages()
+    assert packages()['rpm'] == 1
+    for offset, bad in [(0, 0), (4, 1), (12, 0xffffffff), (32, 0), (4104, 1), (4108, 3)]:
+        invalid = slots.copy()
+        struct.pack_into('<I', invalid, offset, bad)
+        ndb.write_bytes(invalid)
+        assert 'rpm' not in packages()
+    ndb.unlink()
+    ndb = root / 'var/lib/rpm/Packages.db'
+    ndb.parent.mkdir(parents=True)
+    ndb.write_bytes(slots)
+    assert packages()['rpm'] == 1
 
     for kind, name, branch in [('app', 'org.example.App', 'stable'),
                                ('app', 'org.example.App', 'beta'),
