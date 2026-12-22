@@ -5,8 +5,8 @@ WARN = -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-overlength-s
 LDFLAGS ?= -flto -Wl,-z,relro,-z,now
 LDLIBS += -ldl
 PREFIX ?= $(HOME)/.local
-SOURCES = src/main.c src/util.c src/linux.c src/theme.c src/packages.c src/session.c src/render.c src/logo.c
-UNIT_SOURCES = tests/unit.c src/util.c src/linux.c src/theme.c src/packages.c src/session.c
+SOURCES = src/main.c src/util.c src/linux.c src/theme.c src/packages.c src/session.c src/render.c src/logo.c src/new_year.c
+UNIT_SOURCES = tests/unit.c src/util.c src/linux.c src/theme.c src/packages.c src/session.c src/new_year.c
 
 .PHONY: all clean check sanitize install
 all: kor

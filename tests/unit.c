@@ -4,6 +4,26 @@
 #include <string.h>
 
 int main(void) {
+    struct tm date = {.tm_year = 126, .tm_mon = 11, .tm_mday = 19};
+    assert(new_year_at(&date, false) == 0);
+    date.tm_mday = 20;
+    assert(new_year_at(&date, false) == 2027);
+    date.tm_mday = 31;
+    assert(new_year_at(&date, false) == 2027);
+    ++date.tm_year;
+    date.tm_mon = 0;
+    date.tm_mday = 1;
+    assert(new_year_at(&date, false) == 2027);
+    date.tm_mday = 5;
+    assert(new_year_at(&date, false) == 2027);
+    date.tm_mday = 6;
+    assert(new_year_at(&date, false) == 0);
+    date.tm_mon = 6;
+    assert(new_year_at(&date, false) == 0 && new_year_at(&date, true) == 2028);
+    date.tm_mon = 11;
+    date.tm_mday = 25;
+    assert(new_year_at(&date, false) == 2028);
+
     System s = {0};
     parse_memory(&s, "MemTotal: 1000 kB\nMemFree: 12 kB\nMemAvailable: 400 kB\n");
     assert(s.ram_ok && s.ram_total == 1024000 && s.ram_used == 614400);

@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #define KOR_VERSION "0.2.0"
 #define TEXT 256
@@ -80,6 +81,8 @@ void list_logos(void);
 size_t logo_width(const Logo *logo);
 size_t logo_lines(const Logo *logo);
 void logo_line(Buffer *b, const Logo *logo, size_t line, bool color, size_t limit, bool ascii);
+int new_year_at(const struct tm *date, bool force);
+void new_year_banner(Buffer *b, const Options *o, unsigned width, unsigned colors, bool short_view);
 void render(const System *s, const Options *o);
 void render_json(const System *s);
 void credits(void);

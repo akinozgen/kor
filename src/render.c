@@ -92,16 +92,21 @@ static size_t build_rows(const System *s, const Options *o, Row rows[64]) {
     return n;
 }
 
-static Paint paint(bool color, const char *palette) {
+static unsigned color_depth(bool color) {
+    if (!color) return 0;
+    const char *term = getenv("TERM"), *ct = getenv("COLORTERM");
+    return (term && strstr(term, "256")) || (ct && (strstr(ct, "truecolor") || strstr(ct, "24bit"))) ? 256 : 8;
+}
+
+static Paint paint(unsigned colors, const char *palette) {
     Paint p = {"", "", "", "", "", ""};
-    if (!color) return p;
+    if (!colors) return p;
     p.accent = "\033[38;5;81m"; p.second = "\033[38;5;215m";
     if (!strcmp(palette, "ice")) { p.accent = "\033[38;5;117m"; p.second = "\033[38;5;147m"; }
     if (!strcmp(palette, "violet")) { p.accent = "\033[38;5;183m"; p.second = "\033[38;5;117m"; }
     if (!strcmp(palette, "mono")) p.accent = p.second = "\033[37m";
     p.dim = "\033[2m"; p.muted = "\033[38;5;245m"; p.reset = "\033[0m"; p.bold = "\033[1m";
-    const char *term = getenv("TERM"), *ct = getenv("COLORTERM");
-    if ((!term || !strstr(term, "256")) && (!ct || (!strstr(ct, "truecolor") && !strstr(ct, "24bit")))) {
+    if (colors == 8) {
         p.accent = "\033[36m"; p.second = "\033[33m"; p.muted = "\033[2m";
         if (!strcmp(palette, "mono")) p.accent = p.second = "\033[37m";
     }
@@ -165,14 +170,13 @@ void render(const System *s, const Options *o) {
     bool color = o->color == COLOR_ALWAYS || (o->color == COLOR_AUTO && tty &&
                  !getenv("NO_COLOR") && (!term || strcmp(term, "dumb")));
     bool plain = o->plain || (!tty && !o->width && o->color != COLOR_ALWAYS) || (term && !strcmp(term, "dumb"));
-    unsigned width = o->width;
-    if (!width) {
-        struct winsize ws;
-        width = !ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) && ws.ws_col ? ws.ws_col : 96;
-    }
+    struct winsize ws = {0};
+    if (tty) (void)ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws);
+    unsigned width = o->width ? o->width : ws.ws_col ? ws.ws_col : 96;
     if (width > 240) width = 240;
     if (width < 1) width = 1;
-    Paint p = paint(color, o->palette);
+    unsigned colors = color_depth(color);
+    Paint p = paint(colors, o->palette);
     const Logo *logo = NULL;
     if (!plain && strcmp(o->logo, "none")) {
         logo = !strcmp(o->logo, "auto") ? system_logo(s) : find_logo(o->logo);
@@ -196,7 +200,10 @@ void render(const System *s, const Options *o) {
     size_t panel = width - indent - (logo ? lw + 3 : 0);
     size_t top = n > lh ? (n - lh) / 2 : 0;
     size_t total = n > lh ? n : lh;
-    if (!plain) append(&b, "\n");
+    if (!plain) {
+        if (!o->compact) new_year_banner(&b, o, width, colors, ws.ws_row && ws.ws_row < total + 9);
+        append(&b, "\n");
+    }
     for (size_t i = 0; i < total; ++i) {
         for (size_t j = 0; j < indent; ++j) append(&b, " ");
         if (logo) {

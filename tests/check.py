@@ -11,6 +11,7 @@ import unicodedata
 
 BIN = str(pathlib.Path(sys.argv[1]).resolve())
 BASE = dict(os.environ, TERM="xterm-256color", LANG="C.UTF-8")
+BASE.pop("KOR_NEW_YEAR", None)
 SGR = re.compile(r"\x1b\[[0-9;]*m")
 
 def run(*args, env=None, ok=True):
@@ -51,6 +52,28 @@ for n in (1, 8, 12, 24, 40, 60, 80, 96, 110, 160, 240):
     for mode in ((), ("--plain",), ("--compact",)):
         output = SGR.sub("", run("--width", str(n), "--color", "always", *mode))
         assert all(width(line) <= n for line in output.splitlines()), (n, mode, output)
+
+festive = dict(BASE, KOR_NEW_YEAR="1", LC_ALL="C.UTF-8")
+off = dict(festive, KOR_NEW_YEAR="0")
+for palette in ("ember", "ice", "violet", "mono"):
+    banner = run("--width", "110", "--palette", palette, "--color", "always", env=festive).splitlines()[1:4]
+    assert all(width(SGR.sub("", line)) == 107 for line in banner)
+    assert "✦" in banner[1] and "●" in banner[1] and all(line.endswith("\x1b[0m") for line in banner)
+    assert ("\x1b[38;5;" in banner[1]) == (palette != "mono")
+for args in (("--plain",), ("--compact",), ("--json",)):
+    assert "✦" not in run("--width", "110", *args, env=festive)
+assert "✦" not in run(env=festive)
+assert "✦" not in run("--width", "110", env=off)
+assert "✦" not in run("--width", "110", env=dict(festive, TERM="dumb"))
+assert "✦" in run("--width", "110", "--color", "never", env=festive)
+for n in (15, 16, 32, 48, 49, 78, 79, 80, 96, 109, 110, 240):
+    output = run("--width", str(n), "--color", "never", env=festive)
+    assert "\x1b" not in output and ("✦" in output) == (n >= 16)
+    assert all(width(line) <= n for line in output.splitlines())
+    ascii_output = run("--width", str(n), "--ascii", env=festive)
+    assert ascii_output.isascii() and all(len(line) <= n for line in ascii_output.splitlines())
+    if n >= 16:
+        assert re.search(r"\*  \d{4}  \*", ascii_output.splitlines()[0])
 
 logos = run("--list-logos").splitlines()
 assert len(logos) > 500
